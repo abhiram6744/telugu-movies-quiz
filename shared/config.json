@@ -1,0 +1,23 @@
+{
+  "categories": [
+    { "id": "all", "label": "All-Time Tollywood" },
+    { "id": "classics", "label": "1990s–2000s Classics", "from": 1990, "to": 2009 },
+    { "id": "tens", "label": "2010s Hits", "from": 2010, "to": 2019 },
+    { "id": "blockbusters", "label": "2020–2026 Blockbusters", "from": 2020, "to": 2026 },
+    { "id": "visual", "label": "Visual Poster Round" },
+    { "id": "dialogues", "label": "Iconic Dialogues" }
+  ],
+  "sources": [
+    { "id": "mix", "label": "Live TMDB + Curated Mix" },
+    { "id": "tmdb", "label": "TMDB Only" },
+    { "id": "curated", "label": "Curated Only" }
+  ],
+  "counts": [5, 10, 15],
+  "avatars": [
+    { "id": "star", "label": "Superstar", "emoji": "⭐", "color": "amber" },
+    { "id": "fire", "label": "Mass Hero", "emoji": "🔥", "color": "rose" },
+    { "id": "crown", "label": "Royal Lead", "emoji": "👑", "color": "purple" },
+    { "id": "shades", "label": "Style Icon", "emoji": "😎", "color": "teal" },
+    { "id": "tiger", "label": "Young Tiger", "emoji": "🐯", "color": "orange" }
+  ]
+}
