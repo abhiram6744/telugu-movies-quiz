@@ -6,10 +6,19 @@ const cacheDuration = 6 * 60 * 60 * 1000;
 const yearOf = movie => Number(movie.release_date?.slice(0, 4));
 const imagePath = value => typeof value === 'string' && /^\/[\w.-]+\.(jpg|jpeg|png|webp)$/i.test(value);
 const imageUrl = value => imagePath(value) ? CDN + value : undefined;
-const directors = movie => [...new Set((movie.credits?.crew ?? [])
-  .filter(person => person.job === 'Director' && person.name).map(person => person.name))];
+const creditNames = (movie, job) => [...new Set((movie.credits?.crew ?? [])
+  .filter(person => person.job === job && person.name).map(person => person.name))];
 const actors = movie => (movie.credits?.cast ?? []).slice(0, 12).filter(person => person.name);
 const clean = value => String(value ?? '').replace(/<[^>]*>/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+const specialistCredits = [
+  ['Director of Photography', 'Cinematography', 'Who is credited as the cinematographer for '],
+  ['Editor', 'Editing', 'Who is credited as the editor of '],
+  ['Original Music Composer', 'Original score', 'Who is credited for the original score of '],
+  ['Screenplay', 'Screenplay', 'Who is credited for the screenplay of '],
+  ['Production Design', 'Production design', 'Who is credited for the production design of '],
+];
+const standardKinds = ['Director match', 'Cast match', 'Release year', 'Plot clue', 'Poster reveal'];
+const hardKinds = [...specialistCredits.map(([, kind]) => kind), 'Supporting cast', 'Poster reveal'];
 
 function maskClue(text, movie) {
   let clue = clean(text);
@@ -80,15 +89,15 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
     });
   }
 
-  async function obscured(url) {
-    return cached('obscured:' + url, async () => {
-      if (obscureImage) return obscureImage(url);
+  async function obscured(url, difficulty) {
+    return cached('obscured:' + difficulty + ':' + url, async () => {
+      if (obscureImage) return obscureImage(url, difficulty);
       const response = await fetcher(url, { signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw new Error('Image unavailable');
       const { default: sharp } = await import('sharp');
-      const img = await sharp(Buffer.from(await response.arrayBuffer()), { limitInputPixels: 5_000_000 })
-        .resize(128, 76, { fit: 'cover', position: 'attention' }).blur(2.5).webp({ quality: 60 }).toBuffer();
-      return 'data:image/webp;base64,' + img.toString('base64');
+      const blur = { easy: 1.6, medium: 2.5, hard: 4 }[difficulty];
+      return sharp(Buffer.from(await response.arrayBuffer()), { limitInputPixels: 5_000_000 })
+        .resize(144, 144, { fit: 'inside' }).blur(blur).webp({ quality: 60 }).toBuffer();
     });
   }
 
@@ -111,9 +120,15 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
       .map(movie => [movie.id, movie])).values()];
   }
 
-  function templates(movie, movies, rich) {
+  function templates(movie, movies, rich, difficulty, visualOnly) {
     const year = yearOf(movie);
-    const neighbours = shuffled(movies.filter(other => other.id !== movie.id && Math.abs(yearOf(other) - year) <= 6));
+    const hard = difficulty === 'hard';
+    const genres = new Set(movie.genre_ids ?? movie.genres?.map(genre => genre.id) ?? []);
+    const distance = other => Math.abs(yearOf(other) - year) -
+      2 * (other.genre_ids ?? []).filter(id => genres.has(id)).length;
+    const neighbours = shuffled(movies.filter(other => other.id !== movie.id &&
+      Math.abs(yearOf(other) - year) <= (difficulty === 'easy' ? 10 : 6)));
+    if (hard) neighbours.sort((a, b) => distance(a) - distance(b));
     const richNeighbours = neighbours.map(other => rich.get(other.id)).filter(Boolean);
     const title = movie.title;
     const titleOptions = neighbours.map(other => other.title);
@@ -132,39 +147,52 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
     };
     if (backdrop) add('poster', 'Poster reveal', 'Which Telugu movie is in this frame?', title, titleOptions,
       { visualSource: backdrop, revealImage: backdrop, revealPoster: poster });
-    const leadDirectors = directors(movie);
-    if (leadDirectors.length === 1) {
-      add('director', 'Director match', 'Who directed ' + title + ' (' + year + ')?', leadDirectors[0],
-        richNeighbours.flatMap(directors).filter(name => !leadDirectors.includes(name)));
+    if (visualOnly) return result;
+
+    const crew = hard ? specialistCredits : [['Director', 'Director match', 'Who directed ']];
+    const knownCrew = new Set((movie.credits?.crew ?? []).map(person => person.name));
+    for (const [job, kind, prompt] of crew) {
+      const names = creditNames(movie, job);
+      if (names.length !== 1) continue;
+      add(job, kind, prompt + title + ' (' + year + ')?', names[0],
+        richNeighbours.flatMap(other => creditNames(other, job)).filter(name => !knownCrew.has(name)));
     }
     const cast = actors(movie);
-    const role = cast.find(person => {
+    const roles = cast.slice(hard ? 3 : 0).filter(person => {
       const character = clean(person.character);
       return character.length > 1 && character.length <= 45 && !/self|himself|herself|uncredited|cameo|voice|[\/()]/i.test(character) &&
         cast.filter(other => clean(other.character).toLowerCase() === character.toLowerCase()).length === 1;
     });
+    const role = hard ? shuffled(roles)[0] : roles[0];
     if (role) {
       const castNames = new Set((movie.credits?.cast ?? []).map(person => person.name));
-      add('cast', 'Cast match', 'Who played “' + clean(role.character) + '” in ' + title + '?', role.name,
-        richNeighbours.flatMap(actors).map(person => person.name).filter(name => !castNames.has(name)));
+      add(hard ? 'supporting' : 'cast', hard ? 'Supporting cast' : 'Cast match',
+        'Who played “' + clean(role.character) + '” in ' + title + '?', role.name,
+        richNeighbours.flatMap(other => actors(other).slice(hard ? 3 : 0)).map(person => person.name).filter(name => !castNames.has(name)));
     }
+    if (hard) return result;
     const nearbyYears = [...new Set(neighbours.map(yearOf))].map(String);
     add('year', 'Release year', 'In which year was ' + title + ' first released?', String(year),
-      [...nearbyYears, ...shuffled([-4, -3, -2, -1, 1, 2, 3]).map(offset => year + offset)
-        .filter(option => option <= Number(new Date(now()).toISOString().slice(0, 4))).map(String)]);
+      [...nearbyYears, ...shuffled(difficulty === 'easy' ? [-9, -6, -3, 3, 6, 9] : [-4, -3, -2, -1, 1, 2, 3])
+        .map(offset => year + offset).filter(option => option <= Number(new Date(now()).toISOString().slice(0, 4))).map(String)]);
     const rawClue = clean(movie.overview).length >= 50 ? movie.overview : movie.tagline;
     const clue = maskClue(rawClue, movie);
     if (clue.replace(/[…[\]\s]/g, '').length >= 24) add('plot', 'Plot clue', 'Which movie matches this clue?', title, titleOptions, { clue });
     return result;
   }
 
-  async function generate(category, count, previous = new Set()) {
+  async function generate(category, count, previous = new Set(), difficulty = 'medium', signal) {
     if (!enabled) return [];
     const catalogue = await discover(category);
-    if (catalogue.length < 4) return [];
-    const candidates = shuffled(catalogue).filter(movie => category.id !== 'visual' || movie.poster_path || movie.backdrop_path);
+    if (catalogue.length < 4 || signal?.aborted) return [];
+    const visualOnly = category.id === 'visual';
+    const popular = Math.max(count + 9, 30);
+    const pool = difficulty === 'easy' ? catalogue.slice(0, popular) : catalogue;
+    const candidates = shuffled(pool).filter(movie => !visualOnly || movie.poster_path || movie.backdrop_path);
     const priorMovies = new Set([...previous].map(id => Number(id.split(':')[1])));
-    candidates.sort((a, b) => Number(priorMovies.has(a.id)) - Number(priorMovies.has(b.id)));
+    const deepCuts = new Set(catalogue.slice(Math.floor(catalogue.length / 3)).map(movie => movie.id));
+    candidates.sort((a, b) => Number(priorMovies.has(a.id)) - Number(priorMovies.has(b.id)) ||
+      (difficulty === 'hard' ? Number(deepCuts.has(b.id)) - Number(deepCuts.has(a.id)) : 0));
     const selected = candidates.slice(0, Math.max(20, count + 9));
     const rich = new Map();
     const details = async movie => {
@@ -177,14 +205,19 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
         rich.set(movie.id, movie);
       }
     };
-    for (let index = 0; index < selected.length; index += 6) await Promise.all(selected.slice(index, index + 6).map(details));
-    const eligible = selected.flatMap(movie => templates(rich.get(movie.id), catalogue, rich));
+    if (!visualOnly) {
+      for (let index = 0; index < selected.length; index += 8) {
+        if (signal?.aborted) return [];
+        await Promise.all(selected.slice(index, index + 8).map(details));
+      }
+    }
+    const eligible = selected.flatMap(movie => templates(rich.get(movie.id) ?? movie, pool, rich, difficulty, visualOnly));
     const result = [];
     const usedMovies = new Set();
     const visuals = eligible.filter(question => question.visualSource);
-    if (category.id !== 'visual') {
+    if (!visualOnly) {
       // Cycle templates across the match so silhouettes, people, years, and plots all get a turn.
-      const kinds = shuffled(['Director match', 'Cast match', 'Release year', 'Plot clue', 'Poster reveal']);
+      const kinds = shuffled(difficulty === 'hard' ? hardKinds : standardKinds);
       for (let pass = 0; pass < count && result.length < count; pass++) {
         for (const kind of kinds) {
           if (result.length >= count) break;
@@ -205,15 +238,16 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
       result.push(...visuals.slice(0, count + 5));
     }
     const ready = await Promise.all(result.map(async question => {
+      if (signal?.aborted) return null;
       if (!question.visualSource) return question;
       try {
-        return { ...question, visual: await obscured(question.visualSource) };
+        return { ...question, visual: await obscured(question.visualSource, difficulty) };
       } catch {
         return null;
       }
     }));
     const successful = ready.filter(Boolean);
-    if (category.id !== 'visual') {
+    if (!visualOnly) {
       const used = new Set(successful.map(question => question.featured.id));
       for (const question of eligible) {
         if (successful.length >= count) break;

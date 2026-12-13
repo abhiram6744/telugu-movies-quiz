@@ -165,7 +165,7 @@ button:disabled { cursor: default; }
 .progress-fill { width: 100%; height: 100%; transform-origin: left; background: #ffc24b; transition: transform 45ms linear; }
 .urgent-fill { background: #f9828a; }
 .question-panel h1 { font-size: clamp(28px, 5vw, 45px); }
-.question-panel blockquote { padding: 10px 13px; border-radius: 7px; border-left: 3px solid #aa7ddc; background: #261b32; color: #e4d2eb; margin: 14px 0; font-size: 16px; line-height: 1.47; }
+.question-panel blockquote { padding: 10px 13px; border-radius: 7px; border-left: 3px solid #aa7ddc; background: #261b32; color: #e4d2eb; margin: 14px 0; font-size: 16px; line-height: 1.47; white-space: pre-line; }
 .answer-grid { @apply grid grid-cols-2; gap: 9px; margin-top: 18px; }
 .answer { @apply flex items-center text-left; gap: 11px; min-height: 62px; min-width: 0; padding: 11px 15px; color: #fff6fb; background: var(--answer-bg); border: 1px solid var(--answer-edge); border-radius: 9px; font-size: 15px; font-weight: 750; }
 .answer span { flex: 1; overflow-wrap: anywhere; }
@@ -178,10 +178,10 @@ button:disabled { cursor: default; }
 .answer-3 { --answer-bg: #163639; --answer-edge: #316062; --answer-icon: #8ee1d9; }
 .question-status { margin-top: 14px; }
 .artwork-group { @apply flex items-stretch; gap: 10px; max-width: 650px; margin-top: 13px; }
-.question-art { display: grid; place-items: center; width: 100%; height: clamp(135px, 34vw, 236px); overflow: hidden; background: #0d0a13; border: 1px solid #36293f; border-radius: 10px; }
-.question-art img { width: 100%; height: 100%; object-fit: cover; }
-.reveal-art img { object-fit: contain; }
-.reveal-poster { width: min(25%, 158px); height: clamp(135px, 34vw, 236px); object-fit: contain; }
+.question-art { position: relative; display: grid; place-items: center; flex: 1; min-width: 0; height: clamp(150px, 36vw, 246px); overflow: hidden; background: #0d0a13; border: 1px solid #36293f; border-radius: 10px; }
+.question-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.reveal-art, .reveal-poster { height: clamp(200px, 43vw, 360px); }
+.reveal-poster { width: min(30%, 176px); object-fit: contain; }
 .art-unavailable { @apply flex items-center; gap: 8px; padding: 8px; color: var(--muted); font-size: 13px; }
 .result { @apply inline-flex flex-wrap items-center; gap: 7px; padding: 7px 9px; border: 1px solid; border-radius: 7px; margin-bottom: 12px; font-size: 13px; }
 .result span { @apply inline-flex items-center; gap: 4px; padding-left: 5px; }

@@ -7,7 +7,7 @@ import { Avatar } from './Home';
 import { inviteUrl } from './useRoom';
 import type { Ack, GameQuestion, GameState, Rank } from './types';
 
-type Action = (event: string, payload?: object, timeout?: number) => Promise<Ack>;
+type Action = (event: string, payload?: { questionId?: string; option?: number }) => Promise<Ack>;
 type RoomProps = { room: GameState; online: boolean; action: Action };
 const number = (value: number) => new Intl.NumberFormat('en-IN').format(value);
 const shapes = [Triangle, Diamond, Circle, Square];
@@ -39,6 +39,8 @@ export function Lobby({ room, online, action }: RoomProps) {
   }
   const category = config.categories.find(item => item.id === room.settings.category)?.label;
   const source = config.sources.find(item => item.id === room.settings.source)?.label;
+  const difficulty = config.difficulties.find(item => item.id === room.settings.difficulty)?.label;
+  const timerLabel = room.settings.timerSeconds ? room.settings.timerSeconds + ' seconds to answer' : 'Timer off';
 
   return <div className="game-stack">
     <section className="panel lobby-hero">
@@ -46,7 +48,7 @@ export function Lobby({ room, online, action }: RoomProps) {
         <p className="eyebrow"><UsersRound size={15} /> LIVE LOBBY</p>
         <h1>Game Lobby</h1>
         <p className="muted">{category} · {room.total} questions</p>
-        <p className="source-text">{source}</p>
+        <p className="source-text">{source} · {difficulty} · {timerLabel}</p>
       </div>
       <div className="invite-box">
         <span className="field-label">Room code</span>
@@ -83,7 +85,7 @@ function useRemaining(deadline: number | undefined, offset: number) {
     if (!deadline) return;
     const update = () => setNow(Date.now());
     update();
-    const timer = window.setInterval(update, 40);
+    const timer = window.setInterval(update, 100);
     return () => window.clearInterval(timer);
   }, [deadline, offset]);
   return deadline ? Math.max(0, deadline - (now + offset)) : 0;
@@ -92,16 +94,18 @@ function useRemaining(deadline: number | undefined, offset: number) {
 function Progress({ room, offset, answering }: { room: GameState; offset: number; answering: boolean }) {
   const remaining = useRemaining(room.deadline, offset);
   const seconds = Math.ceil(remaining / 1000);
-  const maximum = room.startedAt && room.deadline ? room.deadline - room.startedAt : 15000;
-  const ratio = Math.min(1, remaining / maximum);
+  const maximum = room.startedAt !== undefined && room.deadline !== undefined ?
+    Math.ceil((room.deadline - room.startedAt) / 1000) : room.settings.timerSeconds;
+  const timed = answering && room.deadline !== undefined;
+  const ratio = timed ? Math.min(1, remaining / (maximum * 1000)) : 0;
   return <div className="progress-block">
     <div className="progress-meta">
       <span>Question {room.round} / {room.total}</span>
-      {answering ? <span className={seconds <= 5 ? 'timer timer-urgent' : 'timer'}><Timer size={18} /> {seconds}s</span> :
+      {answering ? <span className={timed && seconds <= 5 ? 'timer timer-urgent' : 'timer'}><Timer size={18} /> {timed ? seconds + 's' : 'Timer off'}</span> :
         <span className="timer"><Timer size={17} /> {room.round < room.total ? 'Next question' : 'Final podium'} in {seconds}s</span>}
     </div>
-    {answering && <div className="progress-track" role="progressbar" aria-label="Time remaining"
-      aria-valuemin={0} aria-valuemax={15} aria-valuenow={Math.min(15, seconds)}>
+    {timed && <div className="progress-track" role="progressbar" aria-label="Time remaining"
+      aria-valuemin={0} aria-valuemax={maximum} aria-valuenow={Math.min(maximum, seconds)}>
       <div className={seconds <= 5 ? 'progress-fill urgent-fill' : 'progress-fill'} style={{ transform: 'scaleX(' + ratio + ')' }} />
     </div>}
   </div>;
@@ -109,6 +113,10 @@ function Progress({ room, offset, answering }: { room: GameState; offset: number
 
 export function Intro({ room, offset }: { room: GameState; offset: number }) {
   const remaining = useRemaining(room.deadline, offset);
+  const visual = room.question?.visual;
+  useEffect(() => {
+    if (visual) new Image().src = visual;
+  }, [visual]);
   return <section className="panel intro-panel">
     <p className="eyebrow"><Clapperboard size={17} /> QUESTION {room.round} OF {room.total}</p>
     <h1>{room.question?.kind}</h1>
@@ -130,8 +138,8 @@ function Artwork({ question, reveal }: { question: GameQuestion; reveal: boolean
       {failed ? <span className="art-unavailable"><Film size={28} /> Artwork unavailable</span> :
         <motion.img key={image} src={image} onError={() => setFailed(true)}
           alt={reveal ? 'Artwork for ' + (question.featured?.title ?? 'the featured movie') : 'Obscured movie frame'}
-          initial={reveal ? { filter: 'blur(16px)', opacity: 0.45, scale: 1.05 } : false}
-          animate={{ filter: 'blur(0px)', opacity: 1, scale: 1 }} transition={{ duration: 0.65 }} />}
+          initial={reveal ? { opacity: 0.45 } : false}
+          animate={{ opacity: 1 }} transition={{ duration: 0.3 }} />}
     </div>
     {reveal && question.revealPoster && question.revealPoster !== image && !posterFailed &&
       <motion.img className="reveal-poster" src={question.revealPoster} alt={(question.featured?.title ?? 'Movie') + ' poster'}
@@ -142,13 +150,14 @@ function Artwork({ question, reveal }: { question: GameQuestion; reveal: boolean
 
 export function Question({ room, online, action, offset }: RoomProps & { offset: number }) {
   const [sending, setSending] = useState(false);
+  const [revealing, setRevealing] = useState(false);
   const question = room.question!;
   const locked = room.me.choice !== undefined;
 
   async function submit(option: number) {
     if (sending || locked || !online) return;
     setSending(true);
-    try { await action('quiz:answer', { questionId: question.id, option }, 4500); }
+    try { await action('quiz:answer', { questionId: question.id, option }); }
     finally { setSending(false); }
   }
 
@@ -170,6 +179,12 @@ export function Question({ room, online, action, offset }: RoomProps & { offset:
     <div className="question-status"><span role="status">{locked ? 'Answer locked' : sending ? 'Locking your answer…' : 'Pick one answer'}</span>
       <span><UsersRound size={16} /> {room.answeredCount} / {room.players.length} answered</span>
     </div>
+    {room.me.host && room.settings.timerSeconds === 0 && <div className="game-actions">
+      <button type="button" className="button button-quiet" disabled={!online || revealing} onClick={async () => {
+        setRevealing(true);
+        try { await action('quiz:reveal', { questionId: question.id }); } finally { setRevealing(false); }
+      }}>Reveal answers</button>
+    </div>}
   </section>;
 }
 

@@ -19,6 +19,8 @@ export default function Home({ enter, online, error, resuming }: {
   const [category, setCategory] = useState('all');
   const [source, setSource] = useState('mix');
   const [count, setCount] = useState(10);
+  const [difficulty, setDifficulty] = useState('medium');
+  const [timerSeconds, setTimerSeconds] = useState(15);
   const [code, setCode] = useState(codeFromUrl);
   const [avatar, setAvatar] = useState('star');
   const [pending, setPending] = useState<'host' | 'join' | null>(null);
@@ -30,7 +32,7 @@ export default function Home({ enter, online, error, resuming }: {
     setPending(mode);
     try {
       if (mode === 'host') {
-        await enter('room:create', { name, avatar: 'star', settings: { category, source, count } });
+        await enter('room:create', { name, avatar: 'star', settings: { category, source, count, difficulty, timerSeconds } });
       } else {
         await enter('room:join', { code, name, avatar }, code);
       }
@@ -49,7 +51,7 @@ export default function Home({ enter, online, error, resuming }: {
           <p className="hero-description">From iconic dialogues to blockbuster posters. Get your friends together and see who knows Telugu cinema best.</p>
           <div className="hero-features" aria-label="Game features">
             <span><UsersRound size={15} /> Real-time play</span>
-            <span><Hourglass size={15} /> 15s per question</span>
+            <span><Hourglass size={15} /> Adjustable timer</span>
             <span><Film size={15} /> 6 categories</span>
           </div>
         </div>
@@ -72,6 +74,18 @@ export default function Home({ enter, online, error, resuming }: {
             <label className="field-label">Question source
               <span className="select-wrap"><Sparkles size={16} /><select value={source} onChange={event => setSource(event.target.value)}>
                 {config.sources.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select><ChevronDown size={15} /></span>
+            </label>
+          </div>
+          <div className="host-fields">
+            <label className="field-label">Difficulty
+              <span className="select-wrap"><Sparkles size={16} /><select value={difficulty} onChange={event => setDifficulty(event.target.value)}>
+                {config.difficulties.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select><ChevronDown size={15} /></span>
+            </label>
+            <label className="field-label">Answer timer
+              <span className="select-wrap"><Hourglass size={16} /><select value={timerSeconds} onChange={event => setTimerSeconds(Number(event.target.value))}>
+                {config.timerSeconds.map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + ' seconds' : 'Off'}</option>)}
               </select><ChevronDown size={15} /></span>
             </label>
           </div>

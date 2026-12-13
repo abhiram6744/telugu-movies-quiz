@@ -1,7 +1,7 @@
 export type Phase = 'LOBBY' | 'QUESTION_INTRO' | 'ANSWERING' | 'LEADERBOARD' | 'FINAL_PODIUM';
-export type Settings = { category: string; source: string; count: number };
+export type Settings = { category: string; source: string; count: number; difficulty: string; timerSeconds: number };
 export type Session = { code: string; token: string; name: string; avatar: string };
-export type Ack = { ok: boolean; error?: string; session?: Session; serverTime?: number };
+export type Ack = { ok: boolean; error?: string; session?: Session; serverTime?: number; choice?: number; timedOut?: boolean };
 export type Featured = { id: number; title: string; year: number; poster?: string };
 
 export interface Player {

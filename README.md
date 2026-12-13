@@ -1,6 +1,6 @@
 # Tollywood Trivia
 
-A live, room-based Telugu movies quiz for friends. The host plays alongside the other contestants. Every player sees the same question and a 15-second countdown controlled by the server.
+A live, room-based Telugu movies quiz for friends. The host plays alongside the other contestants and chooses the difficulty and answer timer.
 
 ## Run locally on Windows
 
@@ -50,18 +50,20 @@ Express serves the compiled app and Socket.IO on [http://localhost:3001](http://
 | --- | --- |
 | Lobby | Share the six-character code or invite link. The host starts once players have joined. |
 | Question intro | A brief countdown introduces the next question type. |
-| Answering | Each choice locks when accepted by the server. The deadline is shared. The round closes early when every connected player answers. |
+| Answering | Each choice locks when accepted by the server. Timed rounds share a deadline. Every round closes when all connected players answer, and the host can reveal an untimed round early. |
 | Leaderboard | Everyone sees the answer and the top five, with rank movement after the opening round. TMDB rounds show artwork and an overview when available. |
 | Final podium | The top three finishers appear alongside your rank, accuracy, and best streak. Featured TMDB films link to their movie pages. The host can prepare a fresh match in the same room. |
 
-Correct answers earn 500 base points plus a bonus of up to 500 that decreases linearly over the 15-second window. Consecutive correct answers increase the total by 10% at a streak of two, 20% at three, and 30% at four or more. A wrong or missed answer breaks the streak. Leaderboard ties use correct-answer count, then the total time spent on correct answers.
+Choose 10, 15, 20, 30, 45, or 60 seconds per answer, or turn the timer off. Correct answers in timed games earn 500 base points plus a bonus of up to 500 that decreases over the answer window. Untimed games give 1,000 points per correct answer before streak bonuses. Consecutive correct answers add 10% at a streak of two, 20% at three, and 30% at four or more. A wrong or missed answer breaks the streak. Leaderboard ties use correct-answer count, then timed games use the total time spent on correct answers.
+
+Easy favors familiar titles and straightforward clues. Medium adds a broader film selection and closer distractors. Hard includes obscure films, supporting roles, technical credits, and stronger artwork blur. Hard curated rounds use release ordering or paired clues.
 
 The browser keeps a private room session token so a refresh or brief disconnect can restore your name, points, and any answer already submitted. Reopen the same invite in the same browser profile to resume a room. New players can join the lobby before preparation starts. A rematch prepares questions from the configured sources and prioritizes questions absent from the previous match. Narrow or curated categories can reuse questions when their fresh pool runs short.
 
 ## TMDB data and fallbacks
 
 - Discover filters original Telugu releases, applies the selected era, and requires at least 20 votes. Movie details append `credits,images` to fetch the movie, its cast and crew, and its artwork together. Release-year, director, actor and character, masked plot or tagline, and poster questions use nearby-era distractors where available. The exact answer and full artwork are sent only during reveal.
-- The server caches API results and obscured images for six hours, coalesces overlapping requests, and backs off when TMDB rate-limits requests. The frontend receives quiz content and public TMDB artwork, while credentials stay in the Node process.
+- The server caches API results and obscured images for six hours, coalesces overlapping requests, and backs off when TMDB rate-limits requests. Match preparation falls back after 12 seconds if live questions are still unavailable. Browsers cache the blurred clue separately, and answers send a small count update until the reveal. Credentials stay in the Node process.
 - **Live TMDB + Curated Mix** blends live questions with the hand-written bank. **TMDB Only** prioritizes live questions and fills gaps from the curated bank when credentials, service, or catalog coverage are unavailable. **Curated Only** uses the local bank. **Iconic Dialogues** always uses the curated bank. In a **Visual Poster Round**, unavailable live artwork is replaced by written scene clues.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. [TMDB attribution guidance](https://developer.themoviedb.org/docs/faq)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { ArrowLeft, Clapperboard, Volume2, VolumeX } from 'lucide-react';
 import Home from './Home';
 import { Intro, Lobby, Podium, Question, Reveal } from './Game';
@@ -29,7 +29,8 @@ function sound(ctx: AudioContext, notes: number[]) {
 
 export default function App() {
   const connection = useRoom();
-  const { room, online, error, clockOffset, action, leave } = connection;
+  const { room, online, error, clockOffset, action, leave, resuming } = connection;
+  const ready = online && !resuming;
   const [soundOn, setSoundOn] = useState(() => {
     try { return localStorage.getItem('tollywood-sound') === 'true'; } catch { return false; }
   });
@@ -96,15 +97,13 @@ export default function App() {
         {!online && <p className="status-banner" role="status">Connection lost. Rejoining your room automatically…</p>}
         {(error || room.error) && <p className="status-banner error-banner" role="alert">{error || room.error}</p>}
         {room.note && <p className="status-banner" role="status">{room.note}</p>}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={viewKey} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
-            {phase === 'LOBBY' && <Lobby room={room} online={online} action={action} />}
+          <motion.div key={viewKey} initial={{ opacity: 0.8 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+            {phase === 'LOBBY' && <Lobby room={room} online={ready} action={action} />}
             {phase === 'QUESTION_INTRO' && <Intro room={room} offset={clockOffset} />}
-            {phase === 'ANSWERING' && <Question room={room} online={online} action={action} offset={clockOffset} />}
+            {phase === 'ANSWERING' && <Question room={room} online={ready} action={action} offset={clockOffset} />}
             {phase === 'LEADERBOARD' && <Reveal room={room} offset={clockOffset} />}
-            {phase === 'FINAL_PODIUM' && <Podium room={room} online={online} action={action} />}
+            {phase === 'FINAL_PODIUM' && <Podium room={room} online={ready} action={action} />}
           </motion.div>
-        </AnimatePresence>
       </main>}
     <footer className="site-footer">
       <div className="page-width footer-inner">

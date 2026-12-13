@@ -17,9 +17,15 @@ export function createQuizServer({ tmdb = createTmdbService(), durations } = {})
     durations,
     prepare: (settings, previous) => prepareQuiz(settings, previous, tmdb),
     notify: (socketId, state) => io.sockets.sockets.get(socketId)?.emit('room:state', state),
+    notifyAnswers: (socketId, update) => io.sockets.sockets.get(socketId)?.emit('room:answers', update),
     supersede: socketId => io.sockets.sockets.get(socketId)?.emit('room:superseded'),
   });
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.get('/api/clues/:code/:id', (req, res) => {
+    const artwork = rooms.clue(req.params.code, req.params.id);
+    if (!artwork) return res.set('Cache-Control', 'no-store').sendStatus(404);
+    res.set('Cache-Control', 'public, max-age=3600, immutable').type('webp').send(artwork);
+  });
   const dist = fileURLToPath(new URL('../dist/', import.meta.url));
   if (existsSync(join(dist, 'index.html'))) {
     app.use(express.static(dist));
@@ -48,9 +54,11 @@ export function createQuizServer({ tmdb = createTmdbService(), durations } = {})
     handle('room:create', payload => rooms.create(socket.id, payload));
     handle('room:join', payload => rooms.join(socket.id, payload));
     handle('room:leave', () => rooms.disconnect(socket.id, true));
+    handle('room:sync', () => rooms.sync(socket.id));
     handle('quiz:start', () => rooms.start(socket.id));
     handle('quiz:replay', () => rooms.start(socket.id, true));
     handle('quiz:answer', payload => rooms.answer(socket.id, payload));
+    handle('quiz:reveal', payload => rooms.revealUntimed(socket.id, payload?.questionId));
     handle('clock:sync', () => ({ ok: true, serverTime: Date.now() }));
     socket.on('disconnect', () => rooms.disconnect(socket.id));
   });

@@ -17,16 +17,17 @@ async function until(predicate) {
   assert.fail('Expected room state was not reached');
 }
 
-test('every curated category supplies 5, 10, and 15 distinct questions', async () => {
+test('every curated category and difficulty supplies 15 distinct questions', async () => {
   for (const { id } of config.categories) {
-    for (const count of config.counts) {
-      const { questions } = await prepareQuiz({ category: id, source: 'curated', count }, [], off);
-      assert.equal(questions.length, count, id);
-      assert.equal(new Set(questions.map(item => item.id)).size, count, id);
+    for (const { id: difficulty } of config.difficulties) {
+      const { questions } = await prepareQuiz({ category: id, source: 'curated', count: 15, difficulty }, [], off);
+      assert.equal(questions.length, 15, id + ' ' + difficulty);
+      assert.equal(new Set(questions.map(item => item.id)).size, 15, id + ' ' + difficulty);
       for (const question of questions) {
         assert.equal(new Set(question.options).size, 4);
-        assert.ok(question.options[question.correctIndex]);
+        assert.ok(question.options[question.correctIndex] && !question.options.some(option => option.includes('undefined')));
         assert.equal(question.source, 'curated');
+        if (difficulty === 'hard') assert.match(question.kind, /chronology|feature/);
       }
     }
   }
@@ -59,7 +60,7 @@ test('TMDB queries Telugu releases, coalesces fetches, masks clues and hides pos
   }));
   const tmdb = createTmdbService({
     bearer: 'server-only-token', now: () => time,
-    obscureImage: async url => { images.push(url); return 'data:image/webp;base64,dGVzdA=='; },
+    obscureImage: async url => { images.push(url); return Buffer.from('test'); },
     fetcher: async (url, init) => {
       requests.push(url);
       assert.equal(init.headers.Authorization, 'Bearer server-only-token');
@@ -73,8 +74,12 @@ test('TMDB queries Telugu releases, coalesces fetches, masks clues and hides pos
       assert.equal(url.searchParams.get('append_to_response'), 'credits,images');
       const movie = catalogue[Number(url.pathname.split('/').at(-1)) - 1];
       return Response.json({
-        ...movie, credits: { cast: [{ name: 'Actor ' + movie.id, character: 'Harsha Kumar' }],
-          crew: [{ job: 'Director', name: 'Director ' + movie.id }] },
+        ...movie, credits: {
+          cast: [{ name: 'Actor ' + movie.id, character: 'Harsha Kumar' },
+            { name: 'B' + movie.id }, { name: 'C' + movie.id }, { name: 'D' + movie.id, character: 'Venu' }],
+          crew: [{ job: 'Director', name: 'Director ' + movie.id },
+            { job: 'Editor', name: 'Editor ' + movie.id }, { job: 'Director of Photography', name: 'DP ' + movie.id }],
+        },
         images: { backdrops: [{ file_path: movie.backdrop_path, iso_639_1: null }] },
       });
     },
@@ -90,12 +95,17 @@ test('TMDB queries Telugu releases, coalesces fetches, masks clues and hides pos
   assert.equal(second.length, 15);
   assert.ok(first.questions.some(item => item.kind === 'Director match'));
   assert.ok(first.questions.some(item => item.kind === 'Cast match'));
-  assert.ok(first.questions.some(item => item.kind === 'Poster reveal' && item.visual?.startsWith('data:')));
+  assert.ok(first.questions.some(item => item.kind === 'Poster reveal' && Buffer.isBuffer(item.visual)));
   assert.ok(first.questions.some(item => item.kind === 'Release year'));
   assert.ok(first.questions.some(item => item.kind === 'Plot clue'));
   assert.ok(first.questions.filter(item => item.clue).every(item => !/Harsha|Kumar|Telugu Film/i.test(item.clue)));
   assert.ok(images.every(url => new URL(url).hostname === 'image.tmdb.org'));
   assert.equal(new Set(images).size, images.length);
+  const hard = await tmdb.generate(category, 15, new Set(), 'hard');
+  assert.equal(hard.length, 15);
+  assert.ok(hard.some(item => item.kind === 'Supporting cast'));
+  assert.ok(hard.some(item => item.kind === 'Cinematography'));
+  assert.ok(hard.every(item => ['Supporting cast', 'Cinematography', 'Editing', 'Poster reveal'].includes(item.kind)));
   time += 6 * 60 * 60 * 1000 + 1;
   await tmdb.generate(category, 5);
   assert.equal(requests.filter(url => url.pathname.endsWith('/discover/movie')).length, 2);
@@ -138,7 +148,7 @@ test('two players progress together, duplicate answers lock, reconnect retains p
   assert.equal(rooms.join('dup', { code, name: 'mass hero', avatar: 'fire' }).ok, false);
   assert.equal((await rooms.start('player')).ok, false);
   assert.ok((await rooms.start('host')).ok);
-  assert.equal(states.get('host').phase, PHASE.QUESTION_INTRO);
+  await until(() => states.get('host').phase === PHASE.QUESTION_INTRO);
   assert.equal(states.get('host').question.options, undefined);
   await until(() => states.get('host').phase === PHASE.ANSWERING);
   const initial = states.get('host');
@@ -152,7 +162,7 @@ test('two players progress together, duplicate answers lock, reconnect retains p
   const correct = room.questions[0].correctIndex;
   assert.ok(rooms.answer('player', { questionId: initial.question.id, option: correct }).ok);
   assert.equal(states.get('host').me.choice, undefined);
-  assert.equal(rooms.answer('player', { questionId: initial.question.id, option: correct }).ok, false);
+  assert.deepEqual(rooms.answer('player', { questionId: initial.question.id, option: (correct + 1) % 4 }), { ok: true, choice: correct });
   rooms.disconnect('player');
   assert.equal(states.get('host').players.length, 1);
   assert.ok(rooms.join('player2', player.session).ok);
@@ -174,7 +184,7 @@ test('two players progress together, duplicate answers lock, reconnect retains p
   assert.equal(states.get('player2').me.bestStreak, 5);
   assert.equal(states.get('host').me.correct, 4);
   assert.ok((await rooms.start('host', true)).ok);
-  assert.equal(states.get('host').phase, PHASE.LOBBY);
+  await until(() => states.get('host').phase === PHASE.LOBBY);
   assert.equal(states.get('host').me.score, 0);
   assert.ok(room.questions.every(item => !previous.includes(item.id)));
   await rooms.start('host');
@@ -200,4 +210,39 @@ test('timer advances with unanswered players and applies base score plus capped 
   assert.equal(calculateScore(7_500, 1), 750);
   assert.equal(calculateScore(15_000, 1), 500);
   assert.equal(calculateScore(0, 5), 1300);
+});
+
+test('hosts can configure a deadline or reveal an untimed round, and untimed scoring ignores speed', async t => {
+  const states = new Map();
+  const rooms = new GameRooms({
+    prepare: (chosen, previous) => prepareQuiz(chosen, previous, off),
+    durations: { intro: 10, answer: 30, reveal: 250 },
+    notify: (socketId, state) => states.set(socketId, state),
+  });
+  t.after(() => rooms.close());
+  const create = (socketId, timerSeconds) => rooms.create(socketId, {
+    name: 'Host', avatar: 'star', settings: { ...settings, difficulty: 'hard', timerSeconds },
+  });
+  assert.equal(create('invalid', -10).ok, false);
+  assert.ok(create('timed', 30).ok);
+  rooms.start('timed');
+  await until(() => states.get('timed').phase === PHASE.ANSWERING);
+  const timed = states.get('timed');
+  assert.equal(timed.deadline - timed.startedAt, 30_000);
+  assert.equal(rooms.revealUntimed('timed', timed.question.id).ok, false);
+
+  const untimed = create('untimed', 0);
+  rooms.join('guest', { code: untimed.session.code, name: 'Guest', avatar: 'fire' });
+  rooms.start('untimed');
+  await until(() => states.get('untimed').phase === PHASE.ANSWERING);
+  const { deadline, question } = states.get('untimed');
+  assert.equal(deadline, undefined);
+  const { correctIndex } = rooms.rooms.get(untimed.session.code).questions[0];
+  await wait(40);
+  assert.equal(rooms.revealUntimed('guest', question.id).ok, false);
+  assert.equal(states.get('untimed').phase, PHASE.ANSWERING);
+  rooms.answer('untimed', { questionId: question.id, option: correctIndex });
+  assert.equal(rooms.revealUntimed('untimed', question.id).ok, true);
+  assert.equal(states.get('untimed').me.points, 1000);
+  assert.equal(states.get('guest').me.points, 0);
 });
