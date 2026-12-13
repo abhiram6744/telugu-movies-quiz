@@ -163,7 +163,8 @@ export class GameRooms {
       if (questions.length !== room.settings.count) throw new Error('Insufficient distinct questions');
       if (this.rooms.get(room.code) !== room) return;
       room.questions = questions;
-      room.previousIds = questions.map(question => question.id);
+      const played = new Set(questions.map(question => question.id));
+      room.previousIds = [...room.previousIds.filter(id => !played.has(id)), ...played].slice(-600);
       room.note = note;
       room.gameId = randomUUID();
       room.loading = false;

@@ -10,6 +10,14 @@ const creditNames = (movie, job) => [...new Set((movie.credits?.crew ?? [])
   .filter(person => person.job === job && person.name).map(person => person.name))];
 const actors = movie => (movie.credits?.cast ?? []).slice(0, 12).filter(person => person.name);
 const clean = value => String(value ?? '').replace(/<[^>]*>/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+const leadPair = movie => [
+  actors(movie).slice(0, 5).find(person => person.gender === 2)?.name,
+  actors(movie).slice(0, 5).find(person => person.gender === 1)?.name,
+];
+const companies = movie => (movie.production_companies ?? []).map(company => company.name).filter(Boolean);
+const comboKinds = ['Lead pairing', 'Actress and director'];
+const productionKinds = ['Producer', 'Production house'];
+const nicheKinds = ['Editing', 'Production design'];
 const specialistCredits = [
   ['Director of Photography', 'Cinematography', 'Who is credited as the cinematographer for '],
   ['Editor', 'Editing', 'Who is credited as the editor of '],
@@ -17,8 +25,8 @@ const specialistCredits = [
   ['Screenplay', 'Screenplay', 'Who is credited for the screenplay of '],
   ['Production Design', 'Production design', 'Who is credited for the production design of '],
 ];
-const standardKinds = ['Director match', 'Cast match', 'Release year', 'Plot clue', 'Poster reveal'];
-const hardKinds = [...specialistCredits.map(([, kind]) => kind), 'Supporting cast', 'Poster reveal'];
+const standardKinds = [...comboKinds, ...productionKinds, 'Director match', 'Cast match', 'Release year', 'Plot clue', 'Poster reveal'];
+const hardKinds = [...comboKinds, ...productionKinds, ...specialistCredits.map(([, kind]) => kind), 'Supporting cast', 'Poster reveal'];
 
 function maskClue(text, movie) {
   let clue = clean(text);
@@ -151,6 +159,34 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
 
     const crew = hard ? specialistCredits : [['Director', 'Director match', 'Who directed ']];
     const knownCrew = new Set((movie.credits?.crew ?? []).map(person => person.name));
+    const castNames = new Set((movie.credits?.cast ?? []).map(person => person.name));
+    const [actor, actress] = leadPair(movie);
+    const directors = creditNames(movie, 'Director');
+    const pair = (first, second) => first + ' / ' + second;
+    if (actor && actress) {
+      const alternatives = richNeighbours.map(leadPair).filter(([him, her]) =>
+        him && her && (!castNames.has(him) || !castNames.has(her)));
+      const closePairs = alternatives.filter(([, her]) => !castNames.has(her)).map(([, her]) => pair(actor, her));
+      add('lead-pair', 'Lead pairing', 'Which hero and heroine both appear in ' + title + ' (' + year + ')?',
+        pair(actor, actress), [
+          ...(hard ? closePairs : []), ...alternatives.map(([him, her]) => pair(him, her)), ...closePairs,
+        ]);
+    }
+    if (actress && directors.length === 1) {
+      const options = richNeighbours.flatMap(other => {
+        const [, otherActress] = leadPair(other);
+        return creditNames(other, 'Director').filter(name => otherActress &&
+          (!directors.includes(name) || !castNames.has(otherActress))).map(name => pair(otherActress, name));
+      });
+      add('actress-director', 'Actress and director', 'Which actress and director worked together on ' + title + ' (' + year + ')?',
+        pair(actress, directors[0]), options);
+    }
+    const producers = creditNames(movie, 'Producer');
+    if (producers.length) add('producer', 'Producer', 'Who is among the credited producers of ' + title + ' (' + year + ')?',
+      shuffled(producers)[0], richNeighbours.flatMap(other => creditNames(other, 'Producer')).filter(name => !knownCrew.has(name)));
+    const studios = companies(movie);
+    if (studios.length) add('studio', 'Production house', 'Which banner is listed as a production company for ' + title + ' (' + year + ')?',
+      shuffled(studios)[0], richNeighbours.flatMap(companies).filter(name => !studios.includes(name)));
     for (const [job, kind, prompt] of crew) {
       const names = creditNames(movie, job);
       if (names.length !== 1) continue;
@@ -165,7 +201,6 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
     });
     const role = hard ? shuffled(roles)[0] : roles[0];
     if (role) {
-      const castNames = new Set((movie.credits?.cast ?? []).map(person => person.name));
       add(hard ? 'supporting' : 'cast', hard ? 'Supporting cast' : 'Cast match',
         'Who played “' + clean(role.character) + '” in ' + title + '?', role.name,
         richNeighbours.flatMap(other => actors(other).slice(hard ? 3 : 0)).map(person => person.name).filter(name => !castNames.has(name)));
@@ -211,18 +246,26 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
         await Promise.all(selected.slice(index, index + 8).map(details));
       }
     }
-    const eligible = selected.flatMap(movie => templates(rich.get(movie.id) ?? movie, pool, rich, difficulty, visualOnly));
+    const matchKinds = category.id === 'combos' ? comboKinds : difficulty === 'hard' ? hardKinds : standardKinds;
+    const nicheLimit = visualOnly || count < 20 ? 0 : 1;
+    const eligible = selected.flatMap(movie => templates(rich.get(movie.id) ?? movie, pool, rich, difficulty, visualOnly))
+      .filter(question => visualOnly || (matchKinds.includes(question.kind) && (nicheLimit || !nicheKinds.includes(question.kind))));
     const result = [];
     const usedMovies = new Set();
     const visuals = eligible.filter(question => question.visualSource);
+    const roomForNiche = (item, questions) => !nicheKinds.includes(item.kind) ||
+      questions.filter(question => nicheKinds.includes(question.kind)).length < nicheLimit;
     if (!visualOnly) {
       // Cycle templates across the match so silhouettes, people, years, and plots all get a turn.
-      const kinds = shuffled(difficulty === 'hard' ? hardKinds : standardKinds);
+      const kinds = [...shuffled(matchKinds.filter(kind => comboKinds.includes(kind) || productionKinds.includes(kind))),
+        ...shuffled(matchKinds.filter(kind => !comboKinds.includes(kind) && !productionKinds.includes(kind) && !nicheKinds.includes(kind))),
+        ...matchKinds.filter(kind => nicheKinds.includes(kind))];
       for (let pass = 0; pass < count && result.length < count; pass++) {
         for (const kind of kinds) {
           if (result.length >= count) break;
           const question = eligible.find(item => item.kind === kind && !usedMovies.has(item.featured.id) &&
-            !previous.has(item.id) && (item.visualSource ? result.filter(item => item.visualSource).length < 3 : true));
+            !previous.has(item.id) && roomForNiche(item, result) &&
+            (item.visualSource ? result.filter(item => item.visualSource).length < 3 : true));
           if (!question) continue;
           result.push(question);
           usedMovies.add(question.featured.id);
@@ -230,7 +273,7 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
       }
       for (const question of eligible) {
         if (result.length >= count) break;
-        if (usedMovies.has(question.featured.id) || question.visualSource) continue;
+        if (usedMovies.has(question.featured.id) || question.visualSource || !roomForNiche(question, result)) continue;
         result.push(question);
         usedMovies.add(question.featured.id);
       }
@@ -251,7 +294,7 @@ export function createTmdbService({ apiKey = process.env.TMDB_API_KEY, bearer = 
       const used = new Set(successful.map(question => question.featured.id));
       for (const question of eligible) {
         if (successful.length >= count) break;
-        if (!question.visualSource && !used.has(question.featured.id)) {
+        if (!question.visualSource && !used.has(question.featured.id) && roomForNiche(question, successful)) {
           successful.push(question);
           used.add(question.featured.id);
         }

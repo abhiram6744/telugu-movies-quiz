@@ -5,14 +5,16 @@
     { "id": "tens", "label": "2010s Hits", "from": 2010, "to": 2019 },
     { "id": "blockbusters", "label": "2020–2026 Blockbusters", "from": 2020, "to": 2026 },
     { "id": "visual", "label": "Visual Poster Round" },
-    { "id": "dialogues", "label": "Iconic Dialogues" }
+    { "id": "dialogues", "label": "Iconic Dialogues" },
+    { "id": "songs", "label": "Songs & Music" },
+    { "id": "combos", "label": "Cast & Crew Combos" }
   ],
   "sources": [
     { "id": "mix", "label": "Live TMDB + Curated Mix" },
     { "id": "tmdb", "label": "TMDB Only" },
     { "id": "curated", "label": "Curated Only" }
   ],
-  "counts": [5, 10, 15],
+  "counts": [5, 10, 15, 20, 25, 30],
   "difficulties": [
     { "id": "easy", "label": "Easy" },
     { "id": "medium", "label": "Medium" },

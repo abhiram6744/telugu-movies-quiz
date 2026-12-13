@@ -17,19 +17,39 @@ async function until(predicate) {
   assert.fail('Expected room state was not reached');
 }
 
-test('every curated category and difficulty supplies 15 distinct questions', async () => {
+test('every curated category and difficulty supplies 30 distinct questions', async () => {
   for (const { id } of config.categories) {
     for (const { id: difficulty } of config.difficulties) {
-      const { questions } = await prepareQuiz({ category: id, source: 'curated', count: 15, difficulty }, [], off);
-      assert.equal(questions.length, 15, id + ' ' + difficulty);
-      assert.equal(new Set(questions.map(item => item.id)).size, 15, id + ' ' + difficulty);
+      const { questions } = await prepareQuiz({ category: id, source: 'curated', count: 30, difficulty }, [], off);
+      assert.equal(questions.length, 30, id + ' ' + difficulty);
+      assert.equal(new Set(questions.map(item => item.id)).size, 30, id + ' ' + difficulty);
+      assert.equal(new Set(questions.map(item => item.prompt + (item.clue ?? '') + item.options.toSorted().join('|'))).size, 30);
       for (const question of questions) {
         assert.equal(new Set(question.options).size, 4);
         assert.ok(question.options[question.correctIndex] && !question.options.some(option => option.includes('undefined')));
         assert.equal(question.source, 'curated');
-        if (difficulty === 'hard') assert.match(question.kind, /chronology|feature/);
+        if (id === 'songs') assert.match(question.kind, /song|soundtrack/i);
+        if (id === 'combos') assert.match(question.kind, /pairing|actress and director/i);
+        if (id === 'dialogues' && difficulty === 'hard') assert.equal(question.kind, 'Dialogue double feature');
       }
     }
+  }
+});
+
+test('the curated all-time pool rotates across multiple 30-question rematches', async () => {
+  const history = new Set();
+  const kinds = new Set();
+  for (let round = 0; round < 3; round++) {
+    const { questions } = await prepareQuiz({ category: 'all', source: 'mix', count: 30 }, [...history], off);
+    assert.equal(questions.length, 30);
+    for (const question of questions) {
+      assert.ok(!history.has(question.id));
+      history.add(question.id);
+      kinds.add(question.kind);
+    }
+  }
+  for (const kind of ['Lead pairing', 'Actress and director', 'Producer', 'Production house', 'Box office', 'Iconic dialogue', 'Soundtrack match', 'Song and dialogue']) {
+    assert.ok(kinds.has(kind), kind);
   }
 });
 
@@ -52,7 +72,7 @@ test('TMDB queries Telugu releases, coalesces fetches, masks clues and hides pos
   let time = timestamp;
   const requests = [];
   const images = [];
-  const catalogue = Array.from({ length: 25 }, (_, index) => ({
+  const catalogue = Array.from({ length: 45 }, (_, index) => ({
     id: index + 1, title: 'Telugu Film ' + (index + 1), original_language: 'te',
     release_date: (2010 + index % 10) + '-05-15',
     overview: 'Harsha Kumar leaves Telugu Film ' + (index + 1) + ' behind to find his lost brother and reunite their families.',
@@ -74,11 +94,12 @@ test('TMDB queries Telugu releases, coalesces fetches, masks clues and hides pos
       assert.equal(url.searchParams.get('append_to_response'), 'credits,images');
       const movie = catalogue[Number(url.pathname.split('/').at(-1)) - 1];
       return Response.json({
-        ...movie, credits: {
-          cast: [{ name: 'Actor ' + movie.id, character: 'Harsha Kumar' },
-            { name: 'B' + movie.id }, { name: 'C' + movie.id }, { name: 'D' + movie.id, character: 'Venu' }],
+        ...movie, production_companies: [{ name: 'Banner ' + movie.id }], credits: {
+          cast: [{ name: 'Actor ' + movie.id, character: 'Harsha Kumar', gender: 2 },
+            { name: 'B' + movie.id, gender: 1 }, { name: 'C' + movie.id }, { name: 'D' + movie.id, character: 'Venu' }],
           crew: [{ job: 'Director', name: 'Director ' + movie.id },
-            { job: 'Editor', name: 'Editor ' + movie.id }, { job: 'Director of Photography', name: 'DP ' + movie.id }],
+            { job: 'Producer', name: 'Producer ' + movie.id }, { job: 'Editor', name: 'Editor ' + movie.id },
+            { job: 'Production Design', name: 'PD ' + movie.id }, { job: 'Director of Photography', name: 'DP ' + movie.id }],
         },
         images: { backdrops: [{ file_path: movie.backdrop_path, iso_639_1: null }] },
       });
@@ -98,6 +119,9 @@ test('TMDB queries Telugu releases, coalesces fetches, masks clues and hides pos
   assert.ok(first.questions.some(item => item.kind === 'Poster reveal' && Buffer.isBuffer(item.visual)));
   assert.ok(first.questions.some(item => item.kind === 'Release year'));
   assert.ok(first.questions.some(item => item.kind === 'Plot clue'));
+  for (const kind of ['Lead pairing', 'Actress and director', 'Producer', 'Production house']) {
+    assert.ok(first.questions.some(item => item.kind === kind), kind);
+  }
   assert.ok(first.questions.filter(item => item.clue).every(item => !/Harsha|Kumar|Telugu Film/i.test(item.clue)));
   assert.ok(images.every(url => new URL(url).hostname === 'image.tmdb.org'));
   assert.equal(new Set(images).size, images.length);
@@ -105,7 +129,13 @@ test('TMDB queries Telugu releases, coalesces fetches, masks clues and hides pos
   assert.equal(hard.length, 15);
   assert.ok(hard.some(item => item.kind === 'Supporting cast'));
   assert.ok(hard.some(item => item.kind === 'Cinematography'));
-  assert.ok(hard.every(item => ['Supporting cast', 'Cinematography', 'Editing', 'Poster reveal'].includes(item.kind)));
+  assert.ok(!hard.some(item => ['Editing', 'Production design'].includes(item.kind)));
+  const longer = await tmdb.generate(category, 30, new Set(), 'hard');
+  assert.equal(longer.length, 30);
+  assert.ok(longer.filter(item => ['Editing', 'Production design'].includes(item.kind)).length <= 1);
+  const combos = await tmdb.generate({ ...category, id: 'combos' }, 20);
+  assert.equal(combos.length, 20);
+  assert.ok(combos.every(item => ['Lead pairing', 'Actress and director'].includes(item.kind)));
   time += 6 * 60 * 60 * 1000 + 1;
   await tmdb.generate(category, 5);
   assert.equal(requests.filter(url => url.pathname.endsWith('/discover/movie')).length, 2);

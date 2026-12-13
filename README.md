@@ -1,6 +1,6 @@
 # Tollywood Trivia
 
-A live, room-based Telugu movies quiz for friends. The host plays alongside the other contestants and chooses the difficulty and answer timer.
+A live, room-based Telugu movies quiz for friends. The host plays alongside the other contestants and chooses the difficulty, answer timer, and 5, 10, 15, 20, 25, or 30 questions.
 
 ## Run locally on Windows
 
@@ -58,13 +58,15 @@ Choose 10, 15, 20, 30, 45, or 60 seconds per answer, or turn the timer off. Corr
 
 Easy favors familiar titles and straightforward clues. Medium adds a broader film selection and closer distractors. Hard includes obscure films, supporting roles, technical credits, and stronger artwork blur. Hard curated rounds use release ordering or paired clues.
 
-The browser keeps a private room session token so a refresh or brief disconnect can restore your name, points, and any answer already submitted. Reopen the same invite in the same browser profile to resume a room. New players can join the lobby before preparation starts. A rematch prepares questions from the configured sources and prioritizes questions absent from the previous match. Narrow or curated categories can reuse questions when their fresh pool runs short.
+The browser keeps a private room session token so a refresh or brief disconnect can restore your name, points, and any answer already submitted. Reopen the same invite in the same browser profile to resume a room. New players can join the lobby before preparation starts. The room remembers the last 600 question IDs and draws unseen questions first. A narrow category can reuse its oldest questions once its fresh pool runs short.
 
 ## TMDB data and fallbacks
 
 - Discover filters original Telugu releases, applies the selected era, and requires at least 20 votes. Movie details append `credits,images` to fetch the movie, its cast and crew, and its artwork together. Release-year, director, actor and character, masked plot or tagline, and poster questions use nearby-era distractors where available. The exact answer and full artwork are sent only during reveal.
 - The server caches API results and obscured images for six hours, coalesces overlapping requests, and backs off when TMDB rate-limits requests. Match preparation falls back after 12 seconds if live questions are still unavailable. Browsers cache the blurred clue separately, and answers send a small count update until the reveal. Credentials stay in the Node process.
-- **Live TMDB + Curated Mix** blends live questions with the hand-written bank. **TMDB Only** prioritizes live questions and fills gaps from the curated bank when credentials, service, or catalog coverage are unavailable. **Curated Only** uses the local bank. **Iconic Dialogues** always uses the curated bank. In a **Visual Poster Round**, unavailable live artwork is replaced by written scene clues.
+- **Live TMDB + Curated Mix** aims for about half live questions and gives songs and dialogues room in era and all-time matches. **TMDB Only** prioritizes live questions. The curated bank fills gaps when credentials, service, or fresh catalog coverage are unavailable. **Iconic Dialogues** and **Songs & Music** always use the curated bank. **Cast & Crew Combos** supports live and curated pairings. In a **Visual Poster Round**, unavailable live artwork is replaced by written scene clues.
+- Pairing questions cover hero and heroine combinations, and actress and director collaborations. Production questions cover credits, banners, and shared production houses. Editor and production design credits can appear at most once in a long Hard live round.
+- Curated box-office questions state their metric and use estimates sourced from Sacnilk. [Worldwide totals](https://www.sacnilk.com/box-office-records/tollywood-1000cr-club-worldwide) · [India net and overseas breakdown](https://www.sacnilk.com/news/inside-the-1000-crore-club-what-indias-10-biggest-worldwide-grossers-have-in-common)
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. [TMDB attribution guidance](https://developer.themoviedb.org/docs/faq)
 
@@ -80,7 +82,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. [TMDB a
 | `server/rooms.mjs` | State machine, timing, reconnects, and scoring |
 | `server/questions.mjs` | Curated and hybrid match assembly |
 | `server/tmdb.mjs` | TMDB API, TTL cache, and question templates |
-| `server/data/curated.json` | Offline questions and scene clues |
+| `server/data/curated.json`, `server/data/fan-rounds.json` | Offline questions, soundtracks, dialogues, cast pairings, and collections |
 | `src/App.tsx`, `src/Home.tsx`, `src/Game.tsx` | App shell, create and join forms, and gameplay screens |
 | `src/useRoom.ts` | Socket transport, clock sync, and resume |
 | `src/main.tsx`, `src/styles.css`, `src/types.ts` | Frontend entry, styling, and game-state types |

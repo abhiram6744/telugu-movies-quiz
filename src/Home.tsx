@@ -52,7 +52,7 @@ export default function Home({ enter, online, error, resuming }: {
           <div className="hero-features" aria-label="Game features">
             <span><UsersRound size={15} /> Real-time play</span>
             <span><Hourglass size={15} /> Adjustable timer</span>
-            <span><Film size={15} /> 6 categories</span>
+            <span><Film size={15} /> {config.categories.length} categories</span>
           </div>
         </div>
       </section>
